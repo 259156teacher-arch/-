@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Number Lottery App</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@700&display=swap');
+        
+        body {
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            background: linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%);
+            min-height: 100vh;
+        }
+
+        .number-display {
+            text-shadow: 4px 4px 0px rgba(0,0,0,0.05);
+            transition: all 0.1s ease-in-out;
+        }
+
+        .rolling {
+            animation: bounce 0.1s infinite;
+        }
+
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-5px); }
+        }
+
+        .history-card {
+            backdrop-filter: blur(4px);
+            background: rgba(255, 255, 255, 0.7);
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center p-4">
+
+    <div class="max-w-md w-full bg-white rounded-3xl shadow-2xl p-8 text-center border-b-8 border-blue-200">
+        <h1 class="text-3xl font-bold text-blue-600 mb-6">くじ引き大会</h1>
+        
+        <div class="mb-8">
+            <p class="text-blue-400 mb-2 font-medium">現在の範囲: 1 〜 40</p>
+            <div id="display-container" class="bg-blue-50 rounded-2xl h-48 flex items-center justify-center border-4 border-dashed border-blue-200 relative overflow-hidden">
+                <span id="number-display" class="number-display text-8xl font-black text-blue-500">?</span>
+            </div>
+        </div>
+
+        <div class="space-y-4">
+            <button id="draw-btn" class="w-full bg-blue-500 hover:bg-blue-400 text-white text-2xl font-bold py-4 rounded-2xl shadow-lg transform active:scale-95 transition-all">
+                抽選する！
+            </button>
+            <button id="reset-btn" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-500 font-bold py-2 rounded-xl transition-all">
+                リセット
+            </button>
+        </div>
+    </div>
+
+    <div class="max-w-md w-full mt-8">
+        <h2 class="text-xl font-bold text-blue-800 mb-4 px-2 text-center">抽選履歴</h2>
+        <div id="history-container" class="flex flex-wrap gap-2 justify-center">
+            <!-- History items will appear here -->
+        </div>
+    </div>
+
+    <div id="message-box" class="fixed bottom-10 bg-blue-900 text-white px-6 py-3 rounded-full opacity-0 transition-opacity pointer-events-none shadow-xl">
+        メッセージ
+    </div>
+
+    <script>
+        // Game State
+        const min = 1;
+        const max = 40;
+        let numbers = Array.from({length: max - min + 1}, (_, i) => i + min);
+        let drawnNumbers = [];
+        let isDrawing = false;
+
+        // UI Elements
+        const display = document.getElementById('number-display');
+        const drawBtn = document.getElementById('draw-btn');
+        const resetBtn = document.getElementById('reset-btn');
+        const historyContainer = document.getElementById('history-container');
+        const messageBox = document.getElementById('message-box');
+
+        // Audio Context Setup (Synthesized BGM/SFX)
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        function playSound(freq, type, duration, volume) {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        // BGM Pattern (Bright and Happy)
+        let bgmInterval;
+        function startBGM() {
+            const melody = [523.25, 587.33, 659.25, 698.46, 783.99, 880.00]; 
+            let i = 0;
+            bgmInterval = setInterval(() => {
+                playSound(melody[i % melody.length], 'triangle', 0.2, 0.1);
+                i++;
+            }, 150);
+        }
+
+        function stopBGM() {
+            clearInterval(bgmInterval);
+        }
+
+        function playWinSound() {
+            const notes = [523.25, 659.25, 783.99, 1046.50];
+            notes.forEach((note, index) => {
+                setTimeout(() => {
+                    playSound(note, 'square', 0.4, 0.05);
+                }, index * 100);
+            });
+        }
+
+        function showMessage(text) {
+            messageBox.textContent = text;
+            messageBox.style.opacity = '1';
+            setTimeout(() => messageBox.style.opacity = '0', 2000);
+        }
+
+        function updateHistoryUI() {
+            historyContainer.innerHTML = '';
+            drawnNumbers.forEach(num => {
+                const badge = document.createElement('div');
+                badge.className = 'history-card w-10 h-10 flex items-center justify-center rounded-full font-bold text-blue-700 shadow-sm border border-blue-100';
+                badge.textContent = num;
+                historyContainer.appendChild(badge);
+            });
+        }
+
+        function draw() {
+            if (isDrawing) return;
+            if (numbers.length === 0) {
+                showMessage("すべての番号が出ました！");
+                return;
+            }
+
+            isDrawing = true;
+            drawBtn.disabled = true;
+            display.classList.add('rolling');
+            
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            
+            startBGM();
+
+            let counter = 0;
+            const shuffleInterval = setInterval(() => {
+                const tempNum = Math.floor(Math.random() * max) + 1;
+                display.textContent = tempNum;
+                counter++;
+
+                if (counter > 20) {
+                    clearInterval(shuffleInterval);
+                    stopBGM();
+                    
+                    const randomIndex = Math.floor(Math.random() * numbers.length);
+                    const result = numbers.splice(randomIndex, 1)[0];
+                    drawnNumbers.push(result);
+                    
+                    display.textContent = result;
+                    display.classList.remove('rolling');
+                    
+                    playWinSound();
+                    updateHistoryUI();
+                    
+                    isDrawing = false;
+                    drawBtn.disabled = false;
+                }
+            }, 100);
+        }
+
+        function reset() {
+            if (isDrawing) return;
+            numbers = Array.from({length: max - min + 1}, (_, i) => i + min);
+            drawnNumbers = [];
+            display.textContent = '?';
+            updateHistoryUI();
+            showMessage("リセットしました");
+        }
+
+        drawBtn.addEventListener('click', draw);
+        resetBtn.addEventListener('click', reset);
+    </script>
+</body>
+</html>
